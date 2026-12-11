@@ -12,3 +12,6 @@ Gemfile.lock
 
 beautiful-jekyll-theme-*.gem
 .vscode/*
+
+# Plaintext timeline source (encrypted copy is committed)
+scripts/our-story.source.json
