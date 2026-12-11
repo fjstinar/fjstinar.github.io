@@ -1,0 +1,14 @@
+{
+  "story": {
+    "header": {
+      "title": "how we got here",
+      "subtitle": "A little timeline of the moments that kept finding us — even when we weren't looking."
+    },
+    "events": [],
+    "footer": "And we're still writing this story."
+  },
+  "sharedTimeline": {
+    "supabaseUrl": "https://YOUR_PROJECT_REF.supabase.co",
+    "supabaseAnonKey": "YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY"
+  }
+}

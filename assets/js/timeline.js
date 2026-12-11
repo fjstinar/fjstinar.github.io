@@ -75,6 +75,37 @@
     return node;
   }
 
+  function normalizeUnlockPayload(data) {
+    if (data && data.story && data.story.header && data.story.events) {
+      return data;
+    }
+    if (data && data.header && data.events) {
+      return { story: data, sharedTimeline: null };
+    }
+    throw new Error("Invalid decrypted payload.");
+  }
+
+  function applySharedTimelineConfig(sharedTimeline) {
+    if (sharedTimeline && sharedTimeline.supabaseUrl && sharedTimeline.supabaseAnonKey) {
+      window.SHARED_TIMELINE_CONFIG = {
+        supabaseUrl: sharedTimeline.supabaseUrl,
+        supabaseAnonKey: sharedTimeline.supabaseAnonKey,
+      };
+    } else {
+      window.SHARED_TIMELINE_CONFIG = null;
+    }
+    if (window.SharedTimeline && window.SharedTimeline.resetClient) {
+      window.SharedTimeline.resetClient();
+    }
+  }
+
+  function unlockPage(pkg) {
+    var normalized = normalizeUnlockPayload(pkg);
+    applySharedTimelineConfig(normalized.sharedTimeline);
+    showTimeline(normalized.story);
+    return normalized;
+  }
+
   function renderStory(data) {
     mount.textContent = "";
 
@@ -168,7 +199,7 @@
     var cached = sessionStorage.getItem(STORAGE_KEY);
     if (!cached) return;
     try {
-      showTimeline(JSON.parse(cached));
+      unlockPage(JSON.parse(cached));
     } catch (e) {
       sessionStorage.removeItem(STORAGE_KEY);
     }
@@ -181,9 +212,9 @@
     var password = input.value;
     error.textContent = "";
     tryUnlock(password).then(function (data) {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      var pkg = unlockPage(data);
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pkg));
       input.value = "";
-      showTimeline(data);
     }).catch(function () {
       error.textContent = "Not quite — try again.";
       gateCard.classList.remove("shake");

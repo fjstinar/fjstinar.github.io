@@ -35,15 +35,18 @@
     return node;
   }
 
+  function resetSupabaseClient() {
+    getSupabaseClient._client = null;
+  }
+
   function getSupabaseClient() {
     var cfg = window.SHARED_TIMELINE_CONFIG;
     if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
-    if (!window.supabase || !window.supabase.createClient) return null;
+    var lib = window.supabase;
+    var createClient = lib && (lib.createClient || (lib.default && lib.default.createClient));
+    if (!createClient) return null;
     if (!getSupabaseClient._client) {
-      getSupabaseClient._client = window.supabase.createClient(
-        cfg.supabaseUrl,
-        cfg.supabaseAnonKey
-      );
+      getSupabaseClient._client = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
     }
     return getSupabaseClient._client;
   }
@@ -180,7 +183,7 @@
 
     if (!this.client) {
       this.setStatus(
-        "Copy shared-timeline-config.example.js → shared-timeline-config.js and add your Supabase keys. See scripts/README-shared-timeline.md.",
+        "Supabase keys unlock with the page password. Re-run encrypt-our-story.mjs if the shared timeline was just set up.",
         true
       );
       this.addBtn.disabled = true;
@@ -220,8 +223,16 @@
         return self.maybeMigrateLegacy();
       })
       .catch(function (err) {
-        console.error(err);
-        self.setStatus("Could not load timeline. Check Supabase setup and try again.", true);
+        console.error("Shared timeline load error:", err);
+        var msg = "Could not load timeline. Check Supabase setup and try again.";
+        if (err && (err.code === "42501" || String(err.message || "").indexOf("permission denied") !== -1)) {
+          msg = "Database permissions missing. Run the GRANT lines in supabase/shared_timeline.sql (SQL Editor).";
+        } else if (err && err.code === "PGRST205") {
+          msg = "Table shared_timeline_entries not found. Run supabase/shared_timeline.sql in SQL Editor.";
+        } else if (err && err.message) {
+          msg = "Could not load timeline: " + err.message;
+        }
+        self.setStatus(msg, true);
       });
   };
 
@@ -400,6 +411,8 @@
   function init(container) {
     if (!container) return null;
     if (container._sharedTimeline) {
+      container._sharedTimeline.client = getSupabaseClient();
+      container._sharedTimeline.addBtn.disabled = !container._sharedTimeline.client;
       container._sharedTimeline.refreshEntries();
       return container._sharedTimeline;
     }
@@ -407,5 +420,5 @@
     return container._sharedTimeline;
   }
 
-  window.SharedTimeline = { init: init };
+  window.SharedTimeline = { init: init, resetClient: resetSupabaseClient };
 })();

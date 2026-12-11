@@ -13,6 +13,9 @@ create table if not exists public.shared_timeline_entries (
 create index if not exists shared_timeline_entries_entry_date_idx
   on public.shared_timeline_entries (entry_date);
 
+grant usage on schema public to anon, authenticated;
+grant select, insert on table public.shared_timeline_entries to anon, authenticated;
+
 alter table public.shared_timeline_entries enable row level security;
 
 drop policy if exists "shared_timeline_select" on public.shared_timeline_entries;
