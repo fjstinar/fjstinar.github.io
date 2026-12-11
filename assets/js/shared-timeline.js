@@ -1,0 +1,411 @@
+(function () {
+  var LEGACY_STORAGE_KEY = "our-story-shared-timeline-v1";
+  var TABLE = "shared_timeline_entries";
+  var START_DATE = parseLocalDate("2026-06-20");
+  var PX_PER_DAY = 14;
+
+  function parseLocalDate(ymd) {
+    var p = ymd.split("-");
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function dateToYmd(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  function formatDisplayDate(ymd) {
+    return parseLocalDate(ymd).toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }
+
+  function daysBetween(a, b) {
+    return Math.round((b - a) / 86400000);
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function getSupabaseClient() {
+    var cfg = window.SHARED_TIMELINE_CONFIG;
+    if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
+    if (!window.supabase || !window.supabase.createClient) return null;
+    if (!getSupabaseClient._client) {
+      getSupabaseClient._client = window.supabase.createClient(
+        cfg.supabaseUrl,
+        cfg.supabaseAnonKey
+      );
+    }
+    return getSupabaseClient._client;
+  }
+
+  function rowToEntry(row) {
+    return {
+      id: row.id,
+      date: row.entry_date,
+      title: row.title,
+      text: row.body,
+      author: row.author,
+    };
+  }
+
+  function loadLegacyEntries() {
+    try {
+      var raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (!raw) return [];
+      var list = JSON.parse(raw);
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function rangeEnd(entries) {
+    var end = new Date();
+    end.setHours(0, 0, 0, 0);
+    entries.forEach(function (entry) {
+      var d = parseLocalDate(entry.date);
+      if (d > end) end = d;
+    });
+    end.setDate(end.getDate() + 21);
+    return end;
+  }
+
+  function monthStarts(start, end) {
+    var marks = [];
+    var cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+    if (cursor < start) cursor = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+    while (cursor <= end) {
+      marks.push(new Date(cursor));
+      cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    }
+    return marks;
+  }
+
+  function SharedTimeline(root) {
+    this.root = root;
+    this.entries = [];
+    this.tooltip = null;
+    this.client = getSupabaseClient();
+    this.realtimeChannel = null;
+    this.buildChrome();
+    this.refreshEntries();
+    this.subscribeRealtime();
+  }
+
+  SharedTimeline.prototype.setStatus = function (message, isError) {
+    this.statusEl.textContent = message || "";
+    this.statusEl.classList.toggle("shared-status-error", !!isError);
+  };
+
+  SharedTimeline.prototype.buildChrome = function () {
+    this.root.textContent = "";
+    var header = el("div", "shared-header");
+    header.appendChild(el("h2", "shared-title", "Shared timeline"));
+    header.appendChild(el("p", "shared-subtitle", "Moments we add together — hover a dot to read it."));
+    this.root.appendChild(header);
+
+    this.statusEl = el("p", "shared-status");
+    this.root.appendChild(this.statusEl);
+
+    var toolbar = el("div", "shared-toolbar");
+    this.addBtn = el("button", "shared-add-btn", "Add to timeline");
+    this.addBtn.type = "button";
+    toolbar.appendChild(this.addBtn);
+    this.root.appendChild(toolbar);
+
+    this.scroll = el("div", "shared-scroll");
+    this.track = el("div", "shared-track");
+    this.axis = el("div", "shared-axis");
+    this.dotsLayer = el("div", "shared-dots");
+    this.track.appendChild(this.axis);
+    this.track.appendChild(this.dotsLayer);
+    this.scroll.appendChild(this.track);
+    this.root.appendChild(this.scroll);
+
+    this.modal = el("div", "shared-modal");
+    this.modal.hidden = true;
+    this.modal.innerHTML =
+      '<div class="shared-modal-card" role="dialog" aria-labelledby="shared-modal-title">' +
+      '<h3 id="shared-modal-title">New moment</h3>' +
+      '<form class="shared-form" id="shared-add-form">' +
+      '<label>Date<input type="date" name="date" required min="2026-06-20"></label>' +
+      '<label>Title<input type="text" name="title" required maxlength="120" placeholder="Short title"></label>' +
+      '<label>Text<textarea name="text" required rows="4" maxlength="2000" placeholder="What happened?"></textarea></label>' +
+      '<fieldset class="shared-author-field"><legend>Who</legend>' +
+      '<label class="shared-author-opt"><input type="radio" name="author" value="E" required> E</label>' +
+      '<label class="shared-author-opt"><input type="radio" name="author" value="F"> F</label>' +
+      "</fieldset>" +
+      '<div class="shared-form-actions">' +
+      '<button type="button" class="shared-cancel-btn">Cancel</button>' +
+      '<button type="submit" id="shared-submit-btn">Add</button>' +
+      "</div></form></div>";
+    this.root.appendChild(this.modal);
+
+    this.submitBtn = this.modal.querySelector("#shared-submit-btn");
+
+    this.tooltip = el("div", "shared-tooltip");
+    this.tooltip.hidden = true;
+    if (!document.querySelector(".shared-tooltip")) {
+      document.body.appendChild(this.tooltip);
+    }
+
+    var self = this;
+    this.addBtn.addEventListener("click", function () {
+      if (!self.client) {
+        self.setStatus("Timeline backend is not configured yet.", true);
+        return;
+      }
+      self.openModal();
+    });
+    this.modal.querySelector(".shared-cancel-btn").addEventListener("click", function () {
+      self.closeModal();
+    });
+    this.modal.addEventListener("click", function (e) {
+      if (e.target === self.modal) self.closeModal();
+    });
+    this.modal.querySelector("#shared-add-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      self.handleAdd(new FormData(e.target));
+    });
+
+    if (!this.client) {
+      this.setStatus(
+        "Copy shared-timeline-config.example.js → shared-timeline-config.js and add your Supabase keys. See scripts/README-shared-timeline.md.",
+        true
+      );
+      this.addBtn.disabled = true;
+    }
+  };
+
+  SharedTimeline.prototype.subscribeRealtime = function () {
+    var self = this;
+    if (!this.client || this.realtimeChannel) return;
+    this.realtimeChannel = this.client
+      .channel("shared_timeline_live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: TABLE },
+        function () {
+          self.refreshEntries();
+        }
+      )
+      .subscribe();
+  };
+
+  SharedTimeline.prototype.refreshEntries = function () {
+    var self = this;
+    if (!this.client) return Promise.resolve();
+
+    this.setStatus("Loading…");
+    return this.client
+      .from(TABLE)
+      .select("id, entry_date, title, body, author")
+      .order("entry_date", { ascending: true })
+      .order("created_at", { ascending: true })
+      .then(function (result) {
+        if (result.error) throw result.error;
+        self.entries = (result.data || []).map(rowToEntry);
+        self.setStatus("");
+        self.render();
+        return self.maybeMigrateLegacy();
+      })
+      .catch(function (err) {
+        console.error(err);
+        self.setStatus("Could not load timeline. Check Supabase setup and try again.", true);
+      });
+  };
+
+  SharedTimeline.prototype.maybeMigrateLegacy = function () {
+    var self = this;
+    if (this.entries.length > 0) return Promise.resolve();
+    var legacy = loadLegacyEntries();
+    if (legacy.length === 0) return Promise.resolve();
+
+    this.setStatus("Saving your previous local entries…");
+    var rows = legacy.map(function (entry) {
+      return {
+        entry_date: entry.date,
+        title: entry.title,
+        body: entry.text,
+        author: entry.author,
+      };
+    });
+
+    return this.client
+      .from(TABLE)
+      .insert(rows)
+      .select("id, entry_date, title, body, author")
+      .then(function (result) {
+        if (result.error) throw result.error;
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+        self.entries = (result.data || []).map(rowToEntry);
+        self.setStatus("");
+        self.render();
+      })
+      .catch(function () {
+        self.setStatus("Loaded cloud timeline; could not migrate old local entries.", true);
+      });
+  };
+
+  SharedTimeline.prototype.openModal = function () {
+    var form = this.modal.querySelector("#shared-add-form");
+    form.reset();
+    var dateInput = form.querySelector('[name="date"]');
+    dateInput.value = dateToYmd(new Date());
+    if (dateInput.value < "2026-06-20") dateInput.value = "2026-06-20";
+    this.modal.hidden = false;
+    dateInput.focus();
+  };
+
+  SharedTimeline.prototype.closeModal = function () {
+    this.modal.hidden = true;
+  };
+
+  SharedTimeline.prototype.handleAdd = function (data) {
+    var self = this;
+    if (!this.client) return;
+
+    var date = String(data.get("date"));
+    var title = String(data.get("title")).trim();
+    var text = String(data.get("text")).trim();
+    var author = String(data.get("author"));
+    if (!date || !title || !text || (author !== "E" && author !== "F")) return;
+    if (date < "2026-06-20") return;
+
+    this.submitBtn.disabled = true;
+    this.setStatus("Saving…");
+
+    return this.client
+      .from(TABLE)
+      .insert({
+        entry_date: date,
+        title: title,
+        body: text,
+        author: author,
+      })
+      .select("id, entry_date, title, body, author")
+      .single()
+      .then(function (result) {
+        if (result.error) throw result.error;
+        self.closeModal();
+        self.setStatus("");
+        self.entries.push(rowToEntry(result.data));
+        self.entries.sort(function (a, b) {
+          return a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
+        });
+        self.render();
+      })
+      .catch(function () {
+        self.setStatus("Could not save this entry. Try again.", true);
+      })
+      .finally(function () {
+        self.submitBtn.disabled = false;
+      });
+  };
+
+  SharedTimeline.prototype.hideTooltip = function () {
+    this.tooltip.hidden = true;
+  };
+
+  SharedTimeline.prototype.showTooltip = function (entry, dotEl) {
+    this.tooltip.innerHTML = "";
+    var head = el("div", "shared-tooltip-head");
+    head.appendChild(el("strong", null, entry.title));
+    head.appendChild(el("span", "shared-tooltip-author shared-tooltip-author-" + entry.author, entry.author));
+    this.tooltip.appendChild(head);
+    this.tooltip.appendChild(el("p", "shared-tooltip-date", formatDisplayDate(entry.date)));
+    this.tooltip.appendChild(el("p", "shared-tooltip-text", entry.text));
+    this.tooltip.hidden = false;
+    this.tooltip.style.left = "-9999px";
+    this.tooltip.style.top = "0";
+
+    var rect = dotEl.getBoundingClientRect();
+    var tipRect = this.tooltip.getBoundingClientRect();
+    var left = rect.left + rect.width / 2 - tipRect.width / 2;
+    var top = rect.top - tipRect.height - 12;
+    if (left < 8) left = 8;
+    if (left + tipRect.width > window.innerWidth - 8) {
+      left = window.innerWidth - tipRect.width - 8;
+    }
+    if (top < 8) top = rect.bottom + 12;
+    this.tooltip.style.left = left + "px";
+    this.tooltip.style.top = top + "px";
+  };
+
+  SharedTimeline.prototype.render = function () {
+    var end = rangeEnd(this.entries);
+    var totalDays = Math.max(1, daysBetween(START_DATE, end));
+    var trackWidth = Math.max(720, totalDays * PX_PER_DAY);
+
+    this.track.style.width = trackWidth + "px";
+    this.axis.textContent = "";
+    this.dotsLayer.textContent = "";
+
+    var self = this;
+
+    monthStarts(START_DATE, end).forEach(function (monthDate) {
+      var dayOffset = daysBetween(START_DATE, monthDate);
+      var tick = el("div", "shared-tick shared-tick-month");
+      tick.style.left = (dayOffset / totalDays) * 100 + "%";
+      tick.appendChild(el("span", "shared-tick-label", monthDate.toLocaleString(undefined, { month: "short" })));
+      self.axis.appendChild(tick);
+    });
+
+    for (var d = 0; d <= totalDays; d += 7) {
+      var tickDay = el("div", "shared-tick shared-tick-day");
+      tickDay.style.left = (d / totalDays) * 100 + "%";
+      self.axis.appendChild(tickDay);
+    }
+
+    var startLabel = el("div", "shared-range-label shared-range-start", "Jun 20, 2026");
+    startLabel.style.left = "0";
+    var endLabel = el("div", "shared-range-label shared-range-end", formatDisplayDate(dateToYmd(end)));
+    endLabel.style.right = "0";
+    this.axis.appendChild(startLabel);
+    this.axis.appendChild(endLabel);
+
+    this.entries.forEach(function (entry) {
+      var dayOffset = daysBetween(START_DATE, parseLocalDate(entry.date));
+      if (dayOffset < 0) return;
+      var dot = el("button", "shared-dot shared-dot-" + entry.author);
+      dot.type = "button";
+      dot.style.left = (dayOffset / totalDays) * 100 + "%";
+      dot.setAttribute("aria-label", entry.title + ", " + formatDisplayDate(entry.date));
+      dot.addEventListener("mouseenter", function () {
+        self.showTooltip(entry, dot);
+      });
+      dot.addEventListener("mouseleave", function () {
+        self.hideTooltip();
+      });
+      dot.addEventListener("focus", function () {
+        self.showTooltip(entry, dot);
+      });
+      dot.addEventListener("blur", function () {
+        self.hideTooltip();
+      });
+      self.dotsLayer.appendChild(dot);
+    });
+  };
+
+  function init(container) {
+    if (!container) return null;
+    if (container._sharedTimeline) {
+      container._sharedTimeline.refreshEntries();
+      return container._sharedTimeline;
+    }
+    container._sharedTimeline = new SharedTimeline(container);
+    return container._sharedTimeline;
+  }
+
+  window.SharedTimeline = { init: init };
+})();

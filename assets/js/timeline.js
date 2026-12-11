@@ -5,6 +5,10 @@
   var gate = document.getElementById("gate");
   var page = document.getElementById("timeline-page");
   var mount = document.getElementById("timeline-mount");
+  var storyTabs = document.getElementById("story-tabs");
+  var storyPanel = document.getElementById("story-panel");
+  var sharedPanel = document.getElementById("shared-panel");
+  var tabsReady = false;
   var form = document.getElementById("gate-form");
   var input = document.getElementById("gate-password");
   var error = document.getElementById("gate-error");
@@ -106,10 +110,40 @@
     });
   }
 
+  function setupTabs() {
+    if (tabsReady) return;
+    tabsReady = true;
+    storyTabs.hidden = false;
+
+    var tabs = storyTabs.querySelectorAll(".story-tab");
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var panelId = tab.getAttribute("data-panel");
+        var isShared = panelId === "shared-panel";
+        tabs.forEach(function (t) {
+          var active = t === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        storyPanel.hidden = isShared;
+        sharedPanel.hidden = !isShared;
+        page.classList.toggle("timeline-page--wide", isShared);
+        if (isShared && window.SharedTimeline) {
+          window.SharedTimeline.init(sharedPanel);
+        }
+      });
+    });
+
+    if (window.SharedTimeline) {
+      window.SharedTimeline.init(sharedPanel);
+    }
+  }
+
   function showTimeline(data) {
     renderStory(data);
     gate.style.display = "none";
     page.classList.add("visible");
+    setupTabs();
     revealTimelineItems();
   }
 
