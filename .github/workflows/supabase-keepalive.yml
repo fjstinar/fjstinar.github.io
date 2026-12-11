@@ -1,0 +1,30 @@
+# Keeps the free-tier Supabase project from auto-pausing (~7 days without DB activity).
+# Requires repository secrets: SUPABASE_URL, SUPABASE_ANON_KEY
+# See scripts/README-shared-timeline.md
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    # Daily at 14:17 UTC (morning US timezones)
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: PostgREST ping (counts as database activity)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::notice::Skipped — set SUPABASE_URL and SUPABASE_ANON_KEY in GitHub repo Settings → Secrets."
+            exit 0
+          fi
+          curl -sfS \
+            "$SUPABASE_URL/rest/v1/shared_timeline_entries?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY"
+          echo "Supabase keep-alive OK"
