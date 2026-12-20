@@ -51,18 +51,24 @@
   }
 
   function monthRange(entries) {
-    var start = new Date(2026, 5, 1);
-    var end = new Date();
-    end.setHours(0, 0, 0, 0);
+    var startMonth = new Date(2026, 5, 1);
+    var endDay = new Date();
+    endDay.setHours(0, 0, 0, 0);
+    var timelineStart = new Date(2026, 5, 20);
+    if (endDay < timelineStart) endDay = timelineStart;
+
     entries.forEach(function (entry) {
       var parts = normalizeYmd(entry.date).split("-");
       if (parts.length < 3) return;
       var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      if (!isNaN(d.getTime()) && d > end) end = d;
+      if (!isNaN(d.getTime()) && d > endDay) endDay = d;
     });
-    var lastMonth = new Date(end.getFullYear(), end.getMonth(), 1);
+
+    var lastMonth = new Date(endDay.getFullYear(), endDay.getMonth(), 1);
+    if (lastMonth < startMonth) lastMonth = new Date(startMonth);
+
     var months = [];
-    var cursor = new Date(start);
+    var cursor = new Date(startMonth);
     while (cursor <= lastMonth) {
       months.push(new Date(cursor));
       cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
@@ -141,6 +147,8 @@
   };
 
   SharedCalendar.prototype.render = function () {
+    if (!this.monthsMount) this.buildChrome();
+
     var entries = this.getEntries ? this.getEntries() : [];
     var byDate = groupEntriesByDate(entries);
     var months = monthRange(entries);
@@ -177,7 +185,7 @@
         var dayEntries = byDate[ymd] || [];
         var beforeStart = dayDate < START_DATE;
         var cell = el("div", "calendar-day" + (beforeStart ? " calendar-day--muted" : "") + (dayEntries.length ? " calendar-day--has-events" : ""));
-        cell.appendChild(el("span", "calendar-day-num", String(dayDate.getDate()));
+        cell.appendChild(el("span", "calendar-day-num", String(dayDate.getDate())));
 
         if (dayEntries.length && !beforeStart) {
           var dots = el("div", "calendar-day-dots");

@@ -25,10 +25,15 @@
     if (panelId === "shared-panel" && window.SharedTimeline) {
       window.SharedTimeline.init(sharedPanel);
     }
-    if (panelId === "calendar-panel") {
-      if (window.SharedTimeline) window.SharedTimeline.init(sharedPanel);
-      if (window.SharedCalendar) {
+    if (panelId === "calendar-panel" && calendarPanel && window.SharedCalendar) {
+      var timeline = window.SharedTimeline ? window.SharedTimeline.init(sharedPanel) : null;
+      var mountCalendar = function () {
         window.SharedCalendar.init(calendarPanel, getSharedTimelineEntries);
+      };
+      if (timeline && timeline.refreshEntries) {
+        timeline.refreshEntries().then(mountCalendar).catch(mountCalendar);
+      } else {
+        mountCalendar();
       }
     }
   }
