@@ -91,6 +91,8 @@
   function SharedCalendar(root, getEntries) {
     this.root = root;
     this.getEntries = getEntries;
+    this.pinnedCell = null;
+    this.pinnedDayEntries = null;
     this.tooltip = el("div", "shared-calendar-tooltip");
     this.tooltip.hidden = true;
     document.body.appendChild(this.tooltip);
@@ -115,8 +117,29 @@
     this.root.appendChild(this.monthsMount);
   };
 
-  SharedCalendar.prototype.hideTooltip = function () {
+  SharedCalendar.prototype.clearPinnedTooltip = function () {
+    if (this.pinnedCell) this.pinnedCell.classList.remove("calendar-day--pinned");
+    this.pinnedCell = null;
+    this.pinnedDayEntries = null;
+    this.tooltip.classList.remove("shared-calendar-tooltip--pinned");
     this.tooltip.hidden = true;
+  };
+
+  SharedCalendar.prototype.hideTooltip = function () {
+    if (this.pinnedCell) return;
+    this.tooltip.hidden = true;
+    this.tooltip.classList.remove("shared-calendar-tooltip--pinned");
+  };
+
+  SharedCalendar.prototype.setPinnedDayTooltip = function (entries, anchor) {
+    if (this.pinnedCell && this.pinnedCell !== anchor) {
+      this.pinnedCell.classList.remove("calendar-day--pinned");
+    }
+    this.pinnedCell = anchor;
+    this.pinnedDayEntries = entries;
+    anchor.classList.add("calendar-day--pinned");
+    this.showDayTooltip(entries, anchor);
+    this.tooltip.classList.add("shared-calendar-tooltip--pinned");
   };
 
   SharedCalendar.prototype.showDayTooltip = function (entries, anchor) {
@@ -155,6 +178,7 @@
     var self = this;
 
     this.monthsMount.textContent = "";
+    this.clearPinnedTooltip();
 
     months.forEach(function (monthDate) {
       var y = monthDate.getFullYear();
@@ -201,13 +225,33 @@
             self.showDayTooltip(dayList, cell);
           });
           cell.addEventListener("mouseleave", function () {
-            self.hideTooltip();
+            if (self.pinnedCell === cell) return;
+            if (self.pinnedCell && self.pinnedDayEntries) {
+              self.showDayTooltip(self.pinnedDayEntries, self.pinnedCell);
+              self.tooltip.classList.add("shared-calendar-tooltip--pinned");
+            } else {
+              self.hideTooltip();
+            }
+          });
+          cell.addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (self.pinnedCell === cell) {
+              self.clearPinnedTooltip();
+            } else {
+              self.setPinnedDayTooltip(dayList, cell);
+            }
           });
           cell.addEventListener("focus", function () {
             self.showDayTooltip(dayList, cell);
           });
           cell.addEventListener("blur", function () {
-            self.hideTooltip();
+            if (self.pinnedCell === cell) return;
+            if (self.pinnedCell && self.pinnedDayEntries) {
+              self.showDayTooltip(self.pinnedDayEntries, self.pinnedCell);
+              self.tooltip.classList.add("shared-calendar-tooltip--pinned");
+            } else {
+              self.hideTooltip();
+            }
           });
         }
 

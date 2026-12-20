@@ -113,6 +113,8 @@
     this.root = root;
     this.entries = [];
     this.tooltip = null;
+    this.pinnedDot = null;
+    this.pinnedEntry = null;
     this.client = getSupabaseClient();
     this.realtimeChannel = null;
     this.buildChrome();
@@ -342,8 +344,29 @@
       });
   };
 
-  SharedTimeline.prototype.hideTooltip = function () {
+  SharedTimeline.prototype.clearPinnedTooltip = function () {
+    if (this.pinnedDot) this.pinnedDot.classList.remove("shared-dot--pinned");
+    this.pinnedDot = null;
+    this.pinnedEntry = null;
+    this.tooltip.classList.remove("shared-tooltip--pinned");
     this.tooltip.hidden = true;
+  };
+
+  SharedTimeline.prototype.hideTooltip = function () {
+    if (this.pinnedDot) return;
+    this.tooltip.hidden = true;
+    this.tooltip.classList.remove("shared-tooltip--pinned");
+  };
+
+  SharedTimeline.prototype.setPinnedTooltip = function (entry, dotEl) {
+    if (this.pinnedDot && this.pinnedDot !== dotEl) {
+      this.pinnedDot.classList.remove("shared-dot--pinned");
+    }
+    this.pinnedDot = dotEl;
+    this.pinnedEntry = entry;
+    dotEl.classList.add("shared-dot--pinned");
+    this.showTooltip(entry, dotEl);
+    this.tooltip.classList.add("shared-tooltip--pinned");
   };
 
   SharedTimeline.prototype.showTooltip = function (entry, dotEl) {
@@ -379,6 +402,7 @@
     this.track.style.width = trackWidth + "px";
     this.axis.textContent = "";
     this.dotsLayer.textContent = "";
+    this.clearPinnedTooltip();
 
     var self = this;
 
@@ -441,13 +465,34 @@
         self.showTooltip(entry, dot);
       });
       dot.addEventListener("mouseleave", function () {
-        self.hideTooltip();
+        if (self.pinnedDot === dot) return;
+        if (self.pinnedDot && self.pinnedEntry) {
+          self.showTooltip(self.pinnedEntry, self.pinnedDot);
+          self.tooltip.classList.add("shared-tooltip--pinned");
+        } else {
+          self.hideTooltip();
+        }
+      });
+      dot.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (self.pinnedDot === dot) {
+          self.clearPinnedTooltip();
+        } else {
+          self.setPinnedTooltip(entry, dot);
+        }
       });
       dot.addEventListener("focus", function () {
         self.showTooltip(entry, dot);
       });
       dot.addEventListener("blur", function () {
-        self.hideTooltip();
+        if (self.pinnedDot === dot) return;
+        if (self.pinnedDot && self.pinnedEntry) {
+          self.showTooltip(self.pinnedEntry, self.pinnedDot);
+          self.tooltip.classList.add("shared-tooltip--pinned");
+        } else {
+          self.hideTooltip();
+        }
       });
       self.dotsLayer.appendChild(dot);
     });
