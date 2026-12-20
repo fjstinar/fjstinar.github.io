@@ -3,6 +3,9 @@
   var TABLE = "shared_timeline_entries";
   var START_DATE = parseLocalDate("2026-06-20");
   var PX_PER_DAY = 14;
+  var DOT_STACK_STEP = 14;
+  var E_LANE_BASE = 36;
+  var F_LANE_BASE = 10;
 
   function parseLocalDate(ymd) {
     var p = ymd.split("-");
@@ -113,7 +116,7 @@
   SharedTimeline.prototype.buildChrome = function () {
     this.root.textContent = "";
     var header = el("div", "shared-header");
-    header.appendChild(el("h2", "shared-title", "Shared timeline"));
+    header.appendChild(el("h2", "shared-title", "Our Shared Timeline"));
     header.appendChild(el("p", "shared-subtitle", "Moments we add together — hover a dot to read it."));
     this.root.appendChild(header);
 
@@ -385,12 +388,38 @@
     this.axis.appendChild(startLabel);
     this.axis.appendChild(endLabel);
 
+    var stackSize = {};
+    var maxEStack = 1;
+    var maxFStack = 1;
+    this.entries.forEach(function (entry) {
+      var stackKey = entry.date + "|" + entry.author;
+      stackSize[stackKey] = (stackSize[stackKey] || 0) + 1;
+    });
+    Object.keys(stackSize).forEach(function (key) {
+      if (key.slice(-2) === "|E") maxEStack = Math.max(maxEStack, stackSize[key]);
+      if (key.slice(-2) === "|F") maxFStack = Math.max(maxFStack, stackSize[key]);
+    });
+    var extraHeight = (maxEStack - 1 + maxFStack - 1) * DOT_STACK_STEP;
+    this.track.style.height = 128 + extraHeight + "px";
+
+    var stackIndex = {};
+
     this.entries.forEach(function (entry) {
       var dayOffset = daysBetween(START_DATE, parseLocalDate(entry.date));
       if (dayOffset < 0) return;
+      var stackKey = entry.date + "|" + entry.author;
+      var idx = stackIndex[stackKey] || 0;
+      stackIndex[stackKey] = idx + 1;
+
       var dot = el("button", "shared-dot shared-dot-" + entry.author);
       dot.type = "button";
       dot.style.left = (dayOffset / totalDays) * 100 + "%";
+      dot.style.setProperty("--stagger", "0px");
+      if (entry.author === "E") {
+        dot.style.bottom = E_LANE_BASE + idx * DOT_STACK_STEP + "px";
+      } else {
+        dot.style.bottom = Math.max(4, F_LANE_BASE - idx * DOT_STACK_STEP) + "px";
+      }
       dot.setAttribute("aria-label", entry.title + ", " + formatDisplayDate(entry.date));
       dot.addEventListener("mouseenter", function () {
         self.showTooltip(entry, dot);
