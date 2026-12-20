@@ -235,6 +235,7 @@
         self.entries = (result.data || []).map(rowToEntry);
         self.setStatus("");
         self.render();
+        if (window.SharedCalendar) window.SharedCalendar.notifyEntriesChanged();
         return self.maybeMigrateLegacy();
       })
       .catch(function (err) {
@@ -277,6 +278,7 @@
         self.entries = (result.data || []).map(rowToEntry);
         self.setStatus("");
         self.render();
+        if (window.SharedCalendar) window.SharedCalendar.notifyEntriesChanged();
       })
       .catch(function () {
         self.setStatus("Loaded cloud timeline; could not migrate old local entries.", true);
@@ -330,6 +332,7 @@
           return a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
         });
         self.render();
+        if (window.SharedCalendar) window.SharedCalendar.notifyEntriesChanged();
       })
       .catch(function () {
         self.setStatus("Could not save this entry. Try again.", true);

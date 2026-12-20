@@ -8,7 +8,30 @@
   var storyTabs = document.getElementById("story-tabs");
   var storyPanel = document.getElementById("story-panel");
   var sharedPanel = document.getElementById("shared-panel");
+  var calendarPanel = document.getElementById("calendar-panel");
   var tabsReady = false;
+
+  function getSharedTimelineEntries() {
+    if (sharedPanel._sharedTimeline) return sharedPanel._sharedTimeline.entries;
+    return [];
+  }
+
+  function showPanel(panelId) {
+    storyPanel.hidden = panelId !== "story-panel";
+    sharedPanel.hidden = panelId !== "shared-panel";
+    calendarPanel.hidden = panelId !== "calendar-panel";
+    page.classList.toggle("timeline-page--wide", panelId !== "story-panel");
+
+    if (panelId === "shared-panel" && window.SharedTimeline) {
+      window.SharedTimeline.init(sharedPanel);
+    }
+    if (panelId === "calendar-panel") {
+      if (window.SharedTimeline) window.SharedTimeline.init(sharedPanel);
+      if (window.SharedCalendar) {
+        window.SharedCalendar.init(calendarPanel, getSharedTimelineEntries);
+      }
+    }
+  }
   var form = document.getElementById("gate-form");
   var input = document.getElementById("gate-password");
   var error = document.getElementById("gate-error");
@@ -150,18 +173,12 @@
     tabs.forEach(function (tab) {
       tab.addEventListener("click", function () {
         var panelId = tab.getAttribute("data-panel");
-        var isShared = panelId === "shared-panel";
         tabs.forEach(function (t) {
           var active = t === tab;
           t.classList.toggle("active", active);
           t.setAttribute("aria-selected", active ? "true" : "false");
         });
-        storyPanel.hidden = isShared;
-        sharedPanel.hidden = !isShared;
-        page.classList.toggle("timeline-page--wide", isShared);
-        if (isShared && window.SharedTimeline) {
-          window.SharedTimeline.init(sharedPanel);
-        }
+        showPanel(panelId);
       });
     });
 
