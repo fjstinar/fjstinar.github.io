@@ -3,12 +3,24 @@
   var TABLE = "shared_timeline_entries";
   var START_DATE = parseLocalDate("2026-06-20");
   var PX_PER_DAY = 14;
-  var DOT_STACK_STEP = 14;
+  var DOT_STACK_STEP = 18;
   var E_LANE_BASE = 36;
   var F_LANE_BASE = 10;
 
+  function normalizeYmd(value) {
+    if (value == null) return "";
+    var s = String(value);
+    if (s.length >= 10 && s.charAt(4) === "-" && s.charAt(7) === "-") {
+      return s.slice(0, 10);
+    }
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) return dateToYmd(d);
+    return s;
+  }
+
   function parseLocalDate(ymd) {
-    var p = ymd.split("-");
+    var n = normalizeYmd(ymd);
+    var p = n.split("-");
     return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
   }
 
@@ -57,7 +69,7 @@
   function rowToEntry(row) {
     return {
       id: row.id,
-      date: row.entry_date,
+      date: normalizeYmd(row.entry_date),
       title: row.title,
       text: row.body,
       author: row.author,
@@ -392,7 +404,8 @@
     var maxEStack = 1;
     var maxFStack = 1;
     this.entries.forEach(function (entry) {
-      var stackKey = entry.date + "|" + entry.author;
+      var dateKey = normalizeYmd(entry.date);
+      var stackKey = dateKey + "|" + entry.author;
       stackSize[stackKey] = (stackSize[stackKey] || 0) + 1;
     });
     Object.keys(stackSize).forEach(function (key) {
@@ -407,7 +420,8 @@
     this.entries.forEach(function (entry) {
       var dayOffset = daysBetween(START_DATE, parseLocalDate(entry.date));
       if (dayOffset < 0) return;
-      var stackKey = entry.date + "|" + entry.author;
+      var dateKey = normalizeYmd(entry.date);
+      var stackKey = dateKey + "|" + entry.author;
       var idx = stackIndex[stackKey] || 0;
       stackIndex[stackKey] = idx + 1;
 
@@ -415,11 +429,10 @@
       dot.type = "button";
       dot.style.left = (dayOffset / totalDays) * 100 + "%";
       dot.style.setProperty("--stagger", "0px");
-      if (entry.author === "E") {
-        dot.style.bottom = E_LANE_BASE + idx * DOT_STACK_STEP + "px";
-      } else {
-        dot.style.bottom = Math.max(4, F_LANE_BASE - idx * DOT_STACK_STEP) + "px";
-      }
+      dot.style.bottom = (entry.author === "E" ? E_LANE_BASE : F_LANE_BASE) + "px";
+      var stackOffset = idx * DOT_STACK_STEP;
+      dot.style.setProperty("--stack-y", (entry.author === "E" ? -stackOffset : stackOffset) + "px");
+      dot.style.zIndex = String(idx + 1);
       dot.setAttribute("aria-label", entry.title + ", " + formatDisplayDate(entry.date));
       dot.addEventListener("mouseenter", function () {
         self.showTooltip(entry, dot);

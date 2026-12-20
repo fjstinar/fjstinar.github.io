@@ -181,7 +181,7 @@
   border: 2px solid transparent;
   border-radius: 50%;
   background: #fff;
-  transform: translateX(calc(-50% + var(--stagger)));
+  transform: translateX(calc(-50% + var(--stagger))) translateY(var(--stack-y, 0px));
   cursor: pointer;
   pointer-events: auto;
   transition: box-shadow 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
@@ -199,7 +199,7 @@
 
 .shared-dot:hover,
 .shared-dot:focus {
-  transform: translateX(calc(-50% + var(--stagger))) scale(1.15);
+  transform: translateX(calc(-50% + var(--stagger))) translateY(var(--stack-y, 0px)) scale(1.15);
   outline: none;
 }
 
